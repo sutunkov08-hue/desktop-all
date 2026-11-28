@@ -83,6 +83,22 @@ function escapeHtml(str) {
   return d.innerHTML;
 }
 
+function renderModeBadges(config) {
+  const items = [
+    { label: 'Telegram-бот', on: config.telegramBot },
+    { label: 'Discord webhook', on: config.discordWebhook },
+  ];
+  $('mode-badges').innerHTML = items
+    .map((i) => `<span class="badge ${i.on ? 'on' : 'off'}">${i.label}: ${i.on ? 'подключён' : 'демо'}</span>`)
+    .join('');
+}
+
+async function loadConfig() {
+  try {
+    renderModeBadges(await api('/api/config'));
+  } catch {}
+}
+
 /* ---------- ЭКРАН 1: ВХОД ---------- */
 
 document.querySelectorAll('.platform-card').forEach((card) => {
@@ -113,18 +129,47 @@ $('btn-start').addEventListener('click', async () => {
     iconBox.style.color = meta.color;
 
     $('code-display').textContent = data.code;
+    $('code-input').value = '';
+    const hint = $('code-hint');
+    const inputWrap = $('code-input-wrap');
 
     if (data.mode === 'telegram' && data.deepLink) {
+      inputWrap.classList.add('hidden');
       $('tg-deeplink').href = data.deepLink;
       $('telegram-actions').classList.remove('hidden');
-      $('verify-instruction').textContent = `Отправь боту команду /start ${data.code} — или жми кнопку ниже`;
+      $('verify-instruction').textContent = 'Подтверждение через настоящего Telegram-бота';
+      hint.innerHTML = `
+        <b>Что делать:</b>
+        <ol>
+          <li>Нажми зелёную кнопку ниже — откроется чат с ботом</li>
+          <li>В Telegram нажми <b>«Запустить»</b> — команда с кодом подставится сама</li>
+          <li>Отправь сообщение (Enter)</li>
+          <li>Вернись сюда и нажми <b>«Проверить и войти»</b></li>
+        </ol>`;
     } else if (data.mode === 'telegram') {
-      $('telegram-actions').classList.remove('hidden');
-      $('tg-deeplink').classList.add('hidden');
-      $('verify-instruction').textContent = `Telegram-бот не настроен на сервере. Демо-режим: просто нажми «Проверить и войти» — код ${data.code}`;
-    } else {
+      inputWrap.classList.remove('hidden');
       $('telegram-actions').classList.add('hidden');
-      $('verify-instruction').textContent = `Подтверди вход кодом ${data.code} в ${meta.label} (демо-режим). Нажми «Проверить и войти»`;
+      $('verify-instruction').textContent = 'Демо-подтверждение (бот не подключён на сервере)';
+      hint.innerHTML = `
+        <b>Что делать:</b>
+        <ol>
+          <li>Скопируй код из синего поля выше</li>
+          <li>Введи его в строку ниже</li>
+          <li>Нажми <b>«Проверить и войти»</b></li>
+        </ol>
+        ⚠️ Это демо: чтобы проверять настоящие Telegram-аккаунты, владелец сервера должен указать токен бота (см. README).`;
+    } else {
+      inputWrap.classList.remove('hidden');
+      $('telegram-actions').classList.add('hidden');
+      $('verify-instruction').textContent = `Подтверждение входа в ${meta.label}`;
+      hint.innerHTML = `
+        <b>Что делать:</b>
+        <ol>
+          <li>Скопируй код из синего поля выше</li>
+          <li>Введи его в строку ниже</li>
+          <li>Нажми <b>«Проверить и войти»</b></li>
+        </ol>
+        ⚠️ Это демо-подтверждение: настоящий Discord/Steam не подключён. Настоящую проверку умеет только Telegram-бот (README).`;
     }
 
     showScreen('screen-verify');
@@ -141,15 +186,23 @@ $('nickname').addEventListener('keydown', (e) => {
 
 /* ---------- ЭКРАН 2: ПОДТВЕРЖДЕНИЕ ---------- */
 
+$('code-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') $('btn-check').click();
+});
+
 $('btn-back').addEventListener('click', () => showScreen('screen-login'));
 
 $('btn-check').addEventListener('click', async () => {
   if (!state.pending) return;
+  const enteredCode = $('code-input').value.trim();
+  if (enteredCode && enteredCode !== state.pending.code) {
+    return showToast('Код не совпадает. Проверь цифры и попробуй ещё', true);
+  }
   $('btn-check').disabled = true;
   try {
     const data = await api('/api/auth/confirm', {
       method: 'POST',
-      body: { sessionId: state.pending.sessionId, code: state.pending.code },
+      body: { sessionId: state.pending.sessionId, code: enteredCode || state.pending.code },
     });
     state.token = data.token;
     state.user = data.user;
@@ -169,6 +222,9 @@ $('btn-check').addEventListener('click', async () => {
 async function enterApp() {
   showScreen('screen-app');
   await refreshFriends();
+  if (!state.currentFriendId && state.friends.length) {
+    await openChat(state.friends[0].id);
+  }
   if (state.pollTimer) clearInterval(state.pollTimer);
   state.pollTimer = setInterval(pollUpdates, 2500);
 }
@@ -331,6 +387,7 @@ $('msg-input').addEventListener('keydown', (e) => {
 /* ---------- СТАРТ ---------- */
 
 (async function init() {
+  loadConfig();
   if (state.token) {
     try {
       await enterApp();

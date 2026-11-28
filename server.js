@@ -245,6 +245,13 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
+    if (req.method === 'GET' && url.pathname === '/api/config') {
+      return json(res, 200, {
+        telegramBot: !!TELEGRAM_BOT_TOKEN,
+        discordWebhook: !!DISCORD_WEBHOOK_URL,
+      });
+    }
+
     if (req.method === 'POST' && url.pathname === '/api/auth/start') {
       const body = await readBody(req);
       const nickname = String(body.nickname || '').trim();
